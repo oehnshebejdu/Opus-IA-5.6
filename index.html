@@ -1,0 +1,91 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Opus AI 5.6</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#151a24;--panel:#1d2431;--line:#303a4d;--text:#e7ebf3;--dim:#94a0b8;--acc:#9db8ff}
+*{box-sizing:border-box;margin:0}body{height:100dvh;display:flex;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,sans-serif;overflow:hidden}
+button,select,textarea,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+aside{width:270px;background:var(--panel);padding:12px;display:flex;flex-direction:column;gap:8px;overflow:auto;flex:none}
+.item{display:flex;gap:4px}.item button:first-child{flex:1;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.on{border-color:var(--acc)!important}
+main{flex:1;display:flex;flex-direction:column;min-width:0}header,footer{display:flex;gap:8px;padding:10px;align-items:center}
+h1{font:600 20px 'Bricolage Grotesque',sans-serif;flex:1}
+#chat{flex:1;overflow:auto;padding:16px}.m{max-width:760px;margin:0 auto 18px;overflow-wrap:anywhere}
+.user{background:var(--panel);padding:10px 14px;border-radius:16px 16px 4px 16px;white-space:pre-wrap}
+pre{overflow:auto;background:#0d111a;padding:12px;border-radius:8px}table{display:block;overflow:auto}a{color:var(--acc)}
+footer{flex-wrap:wrap;max-width:780px;width:100%;margin:auto;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+#txt{flex:1;resize:none;min-width:0}#info{width:100%;color:var(--dim);font-size:13px}#send{background:var(--acc);color:#10182b}
+#menu{display:none}
+@media(max-width:700px){aside{position:fixed;inset:0 auto 0 0;z-index:2;display:none}aside.open{display:flex}#menu{display:block}}
+</style></head><body>
+<aside id="side"><button id="new">Nova conversa</button><div id="list"></div><button id="cfg" style="margin-top:auto">Configurações</button></aside>
+<main>
+<header><button id="menu" aria-label="Histórico">☰</button><h1>Opus AI 5.6</h1>
+<select id="model" aria-label="Modelo"><option value="gemini">Gemini Flash</option><option value="gemini-lite">Gemini Lite</option><option value="groq">GPT-OSS 120B</option><option value="router">OpenRouter grátis</option></select></header>
+<div id="chat"></div>
+<footer><div id="info"></div><button id="clip" aria-label="Anexar">＋</button><input id="file" type="file" hidden accept="image/*,.pdf,.txt,.md,.csv,.json,.js,.py,.html,.css,.kt,.java">
+<textarea id="txt" rows="2" placeholder="Pergunte algo"></textarea><button id="send">Enviar</button></footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.2.6/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}};
+let chats=load('chats',[]),cur=null,att=null,ctrl=null;
+const save=()=>{try{localStorage.setItem('chats',JSON.stringify(chats,(k,v)=>k==='image'?undefined:v))}catch{$('info').textContent='Memória cheia: apague conversas antigas.'}};
+const md=t=>DOMPurify.sanitize(marked.parse(t),{FORBID_TAGS:['img','form','style']});
+function bubble(m){const d=document.createElement('div');d.className='m '+m.role;if(m.role==='user')d.textContent=m.show;else d.innerHTML=md(m.content);$('chat').append(d);return d}
+function render(){
+ $('chat').innerHTML='';$('list').innerHTML='';
+ chats.forEach(c=>{const r=document.createElement('div');r.className='item';const a=document.createElement('button'),x=document.createElement('button');
+  a.textContent=c.title;if(c===cur)a.className='on';x.textContent='✕';x.ariaLabel='Apagar';
+  a.onclick=()=>{if(ctrl)return;cur=c;$('side').classList.remove('open');render()};
+  x.onclick=()=>{if(ctrl)return;chats=chats.filter(y=>y!==c);if(cur===c)cur=null;save();render()};
+  r.append(a,x);$('list').append(r)});
+ if(cur)cur.msgs.forEach(bubble);else $('chat').innerHTML='<div class="m">Como posso ajudar? Você pode anexar uma imagem, um PDF ou um arquivo de código.</div>';
+}
+function config(){
+ const u=prompt('URL do seu Worker (https://...workers.dev)',localStorage.url||'');if(u!==null)localStorage.url=u.trim().replace(/\/$/,'');
+ const s=prompt('Senha do app (APP_PASSWORD)',localStorage.pass||'');if(s!==null)localStorage.pass=s;
+}
+$('cfg').onclick=config;
+$('menu').onclick=()=>$('side').classList.toggle('open');
+$('new').onclick=()=>{if(ctrl)return;cur=null;$('side').classList.remove('open');render()};
+$('clip').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return;$('info').textContent='Lendo '+f.name+'...';
+ try{
+  if(f.type.startsWith('image/')){const b=await createImageBitmap(f),s=Math.min(1,1280/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*s;c.height=b.height*s;c.getContext('2d').drawImage(b,0,0,c.width,c.height);att={name:f.name,image:c.toDataURL('image/jpeg',.8)};if(!$('model').value.startsWith('gemini'))$('model').value='gemini'}
+  else{let t='';if(f.name.toLowerCase().endsWith('.pdf')){pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const p=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise;for(let i=1;i<=p.numPages&&t.length<40000;i++)t+=(await(await p.getPage(i)).getTextContent()).items.map(x=>x.str).join(' ')+'\n'}else t=await f.text();
+   if(!t.trim())throw Error('sem texto (PDF escaneado? envie como imagem)');att={name:f.name,text:t.slice(0,40000),cut:t.length>40000}}
+  $('info').textContent='Anexo: '+att.name+(att.cut?' (só o começo será lido)':'');
+ }catch(err){att=null;$('info').textContent='Não consegui ler o arquivo: '+err.message}
+};
+$('send').onclick=async()=>{
+ if(ctrl){ctrl.abort();return}
+ const q=$('txt').value.trim();if(!q&&!att)return;
+ if(!localStorage.url){config();if(!localStorage.url)return}
+ if(!cur){cur={title:(q||att.name).slice(0,40),msgs:[]};chats.unshift(cur)}
+ const u={role:'user',show:q+(att?'\n📎 '+att.name:''),content:q||'Analise o anexo.'};
+ if(att?.text)u.content+=`\n\nArquivo ${att.name}:\n${att.text}`;if(att?.image)u.image=att.image;
+ cur.msgs.push(u);att=null;$('txt').value='';$('info').textContent='';render();
+ const model=$('model').value,a={role:'assistant',content:''},el=bubble(a);el.textContent='Pensando...';
+ const max=model==='groq'?14000:80000;let size=0;const hist=[];
+ for(let i=cur.msgs.length-1;i>=0;i--){const m=cur.msgs[i];size+=m.content.length;if(size>max&&hist.length)break;
+  hist.unshift({role:m.role,content:m.image&&model.startsWith('gemini')?[{type:'text',text:m.content},{type:'image_url',image_url:{url:m.image}}]:m.content})}
+ ctrl=new AbortController();$('send').textContent='Parar';
+ try{
+  const r=await fetch(localStorage.url+'/chat',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json','x-senha':localStorage.pass||''},body:JSON.stringify({model,messages:hist})});
+  if(!r.ok)throw Error(r.status===429?'Limite grátis atingido. Troque de modelo ou espere.':r.status+' '+(await r.text()).slice(0,300));
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+  for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});const ls=buf.split('\n');buf=ls.pop();
+   for(const l of ls){if(!l.startsWith('data:'))continue;try{a.content+=JSON.parse(l.slice(5)).choices?.[0]?.delta?.content||''}catch{}}
+   if(a.content)el.innerHTML=md(a.content)}
+  if(!a.content)throw Error('Resposta vazia. Tente outro modelo.');
+ }catch(err){if(err.name!=='AbortError'){$('info').textContent='Erro: '+err.message}}
+ if(a.content)cur.msgs.push(a);else el.remove();
+ ctrl=null;$('send').textContent='Enviar';save();
+};
+render();
+</script></body></html>
